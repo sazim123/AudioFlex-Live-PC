@@ -1,0 +1,88 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'pc_project.zip'
+      - '.github/workflows/build-pc.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project
+        shell: pwsh
+        run: Expand-Archive -Path pc_project.zip -DestinationPath pc -Force
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build jar
+        working-directory: pc
+        run: gradle jar installDist --no-daemon
+
+      - name: Package app (jpackage)
+        working-directory: pc
+        shell: bash
+        run: |
+          jpackage --type app-image \
+            --input build/install/AudioFlexLive/lib \
+            --main-jar audioflexlive.jar \
+            --main-class com.autotune.live.MainKt \
+            --name AudioFlexLive \
+            --app-version 1.0 \
+            --vendor AudioFlex \
+            --description "AudioFlex Live - Bhojpuri auto-tune live mic" \
+            --icon packaging/icon.ico \
+            --dest dist \
+            --add-modules java.desktop,java.prefs,java.logging \
+            --java-options "-Xmx768m" \
+            --java-options "-XX:+UseG1GC" \
+            --java-options "-XX:MaxGCPauseMillis=10" \
+            --java-options "-Dfile.encoding=UTF-8"
+          cp packaging/README.txt dist/AudioFlexLive/README.txt
+          ls -R dist/AudioFlexLive | head -40
+
+      - name: Smoke test (engine without GUI)
+        continue-on-error: true
+        working-directory: pc
+        shell: bash
+        run: |
+          J=dist/AudioFlexLive/runtime/bin/java.exe
+          [ -f "$J" ] || J=java
+          "$J" -Dfile.encoding=UTF-8 -cp "dist/AudioFlexLive/app/*" com.autotune.live.SelfTestKt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioFlexLive-Windows
+          path: pc/dist/AudioFlexLive
+
+      # ঐচ্ছিক: Setup.exe ইনস্টলার (WiX না পেলে এই ধাপ ব্যর্থ হলেও ওপরের অ্যাপ ঠিকই পাবেন)
+      - name: Build installer (optional)
+        continue-on-error: true
+        working-directory: pc
+        shell: bash
+        run: |
+          jpackage --type exe \
+            --app-image dist/AudioFlexLive \
+            --name AudioFlexLive \
+            --app-version 1.0 \
+            --vendor AudioFlex \
+            --win-menu --win-shortcut --win-dir-chooser \
+            --dest installer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioFlexLive-Installer
+          path: pc/installer/*.exe
+          if-no-files-found: ignore
