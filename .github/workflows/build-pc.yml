@@ -1,11 +1,11 @@
-name: Build Windows EXE
+name: Build AudioFlex Personal (Windows)
 
 on:
   push:
     branches: [main, master]
     paths:
-      - 'pc_project.zip'
-      - '.github/workflows/build-pc.yml'
+      - 'personal_project.zip'
+      - '.github/workflows/build-personal.yml'
   workflow_dispatch:
 
 jobs:
@@ -16,7 +16,7 @@ jobs:
 
       - name: Unpack project
         shell: pwsh
-        run: Expand-Archive -Path pc_project.zip -DestinationPath pc -Force
+        run: Expand-Archive -Path personal_project.zip -DestinationPath personal -Force
 
       - uses: actions/setup-java@v4
         with:
@@ -28,85 +28,52 @@ jobs:
           gradle-version: 8.7
 
       - name: Build jar
-        working-directory: pc
+        working-directory: personal
         run: gradle jar installDist --no-daemon
 
       - name: Package app (jpackage)
-        working-directory: pc
+        working-directory: personal
         shell: bash
         run: |
+          LIB=build/install/AudioFlexLive/lib
+          ls "$LIB"
+          # কোন Java মডিউল লাগবে নিজে থেকে বের করা (MP3 লাইব্রেরির জন্যও); না পারলে নিচের ডিফল্ট তালিকাই চলবে
+          MODS=$(jdeps --print-module-deps --ignore-missing-deps --multi-release 17 --class-path "$LIB/*" "$LIB/audioflexlive.jar" 2>/dev/null | tail -1 || true)
+          echo "jdeps modules: [$MODS]"
+          ALL="java.desktop,java.prefs,java.logging,java.naming,jdk.unsupported"
+          if [ -n "$MODS" ]; then ALL="$MODS,$ALL"; fi
+          echo "using modules: $ALL"
           jpackage --type app-image \
-            --input build/install/AudioFlexLive/lib \
+            --input "$LIB" \
             --main-jar audioflexlive.jar \
             --main-class com.autotune.live.MainKt \
-            --name AudioFlexLive \
-            --app-version 2.0 \
+            --name AudioFlexPersonal \
+            --app-version 1.0 \
             --vendor AudioFlex \
-            --description "AudioFlex Live - Bhojpuri auto-tune live mic" \
+            --description "AudioFlex Personal - voice studio + live auto-tune" \
             --icon packaging/icon.ico \
             --dest dist \
-            --add-modules java.desktop,java.prefs,java.logging,jdk.crypto.ec \
+            --add-modules "$ALL" \
+            --java-options "-Xms128m" \
             --java-options "-Xmx768m" \
             --java-options "-XX:+UseG1GC" \
             --java-options "-XX:MaxGCPauseMillis=10" \
             --java-options "-Dfile.encoding=UTF-8"
-          cp packaging/README.txt dist/AudioFlexLive/README.txt
-          ls -R dist/AudioFlexLive | head -40
-
-      # শুধু মালিকের টুল: ব্যবহারকারীদের লাইসেন্স কী বানানোর জন্য (এতে কোনো গোপন কী নেই)
-      - name: Package owner tool (jpackage)
-        working-directory: pc
-        shell: bash
-        run: |
-          jpackage --type app-image \
-            --input build/install/AudioFlexLive/lib \
-            --main-jar audioflexlive.jar \
-            --main-class com.autotune.live.LicenseMakerKt \
-            --name AudioFlexLicenseMaker \
-            --app-version 2.0 \
-            --vendor AudioFlex \
-            --description "AudioFlex License Maker (owner only)" \
-            --icon packaging/icon.ico \
-            --dest owner \
-            --add-modules java.desktop,java.prefs,java.logging,jdk.crypto.ec \
-            --java-options "-Dfile.encoding=UTF-8"
+          cp packaging/README.txt dist/AudioFlexPersonal/README.txt
+          echo "--- MP3 library present? ---"
+          ls dist/AudioFlexPersonal/app | grep -i -E "mp3spi|jlayer|tritonus" || echo "WARNING: mp3 libs missing"
+          ls -R dist/AudioFlexPersonal | head -40
 
       - name: Smoke test (engine without GUI)
         continue-on-error: true
-        working-directory: pc
+        working-directory: personal
         shell: bash
         run: |
-          J=dist/AudioFlexLive/runtime/bin/java.exe
+          J=dist/AudioFlexPersonal/runtime/bin/java.exe
           [ -f "$J" ] || J=java
-          "$J" -Dfile.encoding=UTF-8 -cp "dist/AudioFlexLive/app/*" com.autotune.live.SelfTestKt
+          "$J" -Dfile.encoding=UTF-8 -cp "dist/AudioFlexPersonal/app/*" com.autotune.live.SelfTestKt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AudioFlexLive-Windows
-          path: pc/dist/AudioFlexLive
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AudioFlexLive-OwnerTool
-          path: pc/owner/AudioFlexLicenseMaker
-
-      # ঐচ্ছিক: Setup.exe ইনস্টলার (WiX না পেলে এই ধাপ ব্যর্থ হলেও ওপরের অ্যাপ ঠিকই পাবেন)
-      - name: Build installer (optional)
-        continue-on-error: true
-        working-directory: pc
-        shell: bash
-        run: |
-          jpackage --type exe \
-            --app-image dist/AudioFlexLive \
-            --name AudioFlexLive \
-            --app-version 2.0 \
-            --vendor AudioFlex \
-            --win-menu --win-shortcut --win-dir-chooser \
-            --dest installer
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AudioFlexLive-Installer
-          path: pc/installer/*.exe
-          if-no-files-found: ignore
-          
+          name: AudioFlexPersonal-Windows
+          path: personal/dist/AudioFlexPersonal
